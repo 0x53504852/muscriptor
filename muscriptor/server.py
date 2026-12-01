@@ -42,10 +42,12 @@ def event_to_dict(ev: NoteStartEvent | NoteEndEvent) -> dict:
 
 def create_app(model: _TranscriberLike, web_dir: str | Path | None = None) -> FastAPI:
     app = FastAPI(title="muscriptor")
+    # the chunk model takes no instrument prompt: it lists none and refuses one
+    prompt = getattr(model, "takes_instrument_prompt", True)
 
     @app.get("/instruments")
     async def list_instruments():
-        return {"instruments": list(MT3_FULL_PLUS_GROUP_NAMES.keys())}
+        return {"instruments": list(MT3_FULL_PLUS_GROUP_NAMES.keys()) if prompt else []}
 
     @app.post("/transcribe")
     async def transcribe(
@@ -58,6 +60,10 @@ def create_app(model: _TranscriberLike, web_dir: str | Path | None = None) -> Fa
         except Exception as e:
             raise HTTPException(status_code=400, detail=f"Invalid WAV: {e}")
 
+        if instruments and not prompt:
+            raise HTTPException(
+                status_code=400, detail="this model takes no instrument prompt"
+            )
         unknown = [n for n in instruments if n not in MT3_FULL_PLUS_GROUP_NAMES]
         if unknown:
             raise HTTPException(
@@ -70,8 +76,10 @@ def create_app(model: _TranscriberLike, web_dir: str | Path | None = None) -> Fa
             else None
         )
 
+        kwargs = {"instrument_group": instrument_group} if prompt else {}
+
         def gen():
-            for ev in model.transcribe((wav, sr), instrument_group=instrument_group):
+            for ev in model.transcribe((wav, sr), **kwargs):
                 payload = json.dumps(event_to_dict(ev))
                 yield f"data: {payload}\n\n"
 

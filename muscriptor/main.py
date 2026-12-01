@@ -9,6 +9,7 @@ from typing import Annotated
 
 import typer
 
+from muscriptor.chunk_model import ChunkTranscriptionModel
 from muscriptor.events import NoteEndEvent, NoteStartEvent
 from muscriptor.tokenizer.mt3 import MT3_FULL_PLUS_GROUP_NAMES
 from muscriptor.transcription_model import TranscriptionModel
@@ -20,6 +21,17 @@ class OutputFormat(str, Enum):
     midi = "midi"
     json = "json"
     jsonl = "jsonl"
+
+
+class ModelType(str, Enum):
+    window = "window"  # the 5 s window model: TranscriptionModel
+    chunk = "chunk"  # the 2 s chunk model, numbered players: ChunkTranscriptionModel
+
+
+MODEL_TYPE_HELP = (
+    "window: the 5 s window model (default); chunk: the 2 s chunk model with "
+    "numbered players (needs --model, its converted weights file)"
+)
 
 
 def _event_to_dict(ev: NoteStartEvent | NoteEndEvent) -> dict:
@@ -77,8 +89,12 @@ def transcribe(
         ),
     ] = 1.0,
     cfg_coef: Annotated[
-        float, typer.Option("--cfg-coef", help="Classifier-free guidance coefficient")
-    ] = 2.0,
+        float | None,
+        typer.Option(
+            "--cfg-coef",
+            help="Classifier-free guidance coefficient (default: 2.0 window, 1.25 chunk)",
+        ),
+    ] = None,
     model_path: Annotated[
         Path | None,
         typer.Option("--model", "-m", help="Path to safetensors weights file"),
@@ -115,8 +131,46 @@ def transcribe(
             ),
         ),
     ] = None,
+    model_type: Annotated[
+        ModelType, typer.Option("--model-type", help=MODEL_TYPE_HELP)
+    ] = ModelType.window,
+    vote: Annotated[
+        bool,
+        typer.Option(
+            "--vote",
+            help=(
+                "chunk model: decode on four shifted chunk grids and keep the notes "
+                "at least two decodes write (four times the time; no streaming)"
+            ),
+        ),
+    ] = False,
+    velocity: Annotated[
+        bool | None,
+        typer.Option(
+            "--velocity/--no-velocity",
+            help="chunk model: write note velocities (default: on when the weights can)",
+        ),
+    ] = None,
 ):
     """Transcribe an audio file to MIDI."""
+    chunk = model_type == ModelType.chunk
+    if chunk and (instruments is not None or batch_size is not None or no_eos_is_ok):
+        typer.echo(
+            "Error: --instruments, --batch-size and --no-eos-is-ok are options of "
+            "the window model",
+            err=True,
+        )
+        raise typer.Exit(1)
+    if not chunk and (vote or velocity is not None):
+        typer.echo(
+            "Error: --vote and --velocity are options of the chunk model "
+            "(--model-type chunk)",
+            err=True,
+        )
+        raise typer.Exit(1)
+    if chunk and model_path is None:
+        typer.echo("Error: the chunk model needs --model (its weights file)", err=True)
+        raise typer.Exit(1)
     instrument_group: str | None = None
     if instruments is not None:
         names = [n.strip() for n in instruments.split(",") if n.strip()]
@@ -149,22 +203,33 @@ def transcribe(
     # All chatty progress/timing info goes to stderr — stdout is reserved for
     # the actual output when `-o -` is used.
     typer.echo("Loading model…", err=True)
-    model = TranscriptionModel.load_model(
+    model_class = ChunkTranscriptionModel if chunk else TranscriptionModel
+    model = model_class.load_model(
         weights_path=model_path,
         device=_device,
     )
 
     typer.echo(f"Transcribing {audio_file} …", err=True)
 
-    kwargs = dict(
-        audio=audio_file,
-        use_sampling=sampling,
-        temperature=temperature,
-        cfg_coef=cfg_coef,
-        instrument_group=instrument_group,
-        batch_size=batch_size,
-        no_eos_is_ok=no_eos_is_ok,
-    )
+    if chunk:
+        kwargs = dict(
+            audio=audio_file,
+            use_sampling=sampling,
+            temperature=temperature,
+            cfg_coef=1.25 if cfg_coef is None else cfg_coef,
+            vote=vote,
+            velocity=velocity,
+        )
+    else:
+        kwargs = dict(
+            audio=audio_file,
+            use_sampling=sampling,
+            temperature=temperature,
+            cfg_coef=2.0 if cfg_coef is None else cfg_coef,
+            instrument_group=instrument_group,
+            batch_size=batch_size,
+            no_eos_is_ok=no_eos_is_ok,
+        )
 
     if format == OutputFormat.midi:
         midi_bytes = model.transcribe_to_midi(**kwargs)
@@ -226,6 +291,9 @@ def serve(
             "--device", "-d", help="Device: 'auto', 'cpu', 'cuda', 'cuda:0', …"
         ),
     ] = "auto",
+    model_type: Annotated[
+        ModelType, typer.Option("--model-type", help=MODEL_TYPE_HELP)
+    ] = ModelType.window,
 ):
     """Run the HTTP transcription server (POST /transcribe → SSE event stream)."""
     import uvicorn
@@ -234,7 +302,10 @@ def serve(
 
     _device = None if device == "auto" else device
     typer.echo("Loading model…")
-    model = TranscriptionModel.load_model(weights_path=model_path, device=_device)
+    model_class = (
+        ChunkTranscriptionModel if model_type == ModelType.chunk else TranscriptionModel
+    )
+    model = model_class.load_model(weights_path=model_path, device=_device)
     web_dir = Path(__file__).resolve().parent.parent / "web" / "dist"
     fastapi_app = create_app(model, web_dir=web_dir if web_dir.is_dir() else None)
     uvicorn.run(fastapi_app, host=host, port=port)

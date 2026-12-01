@@ -7,3 +7,5 @@
 web/node_modules
 web/dist
 web/tsconfig.tsbuildinfo
+!tests/chunk_fixtures/*.safetensors
+!tests/chunk_fixtures/*.wav
