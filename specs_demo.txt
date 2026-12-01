@@ -1,1 +1,91 @@
 # Demo specs
+
+For the new V2 of muscriptor, we want to revamp the demo. 
+The specs are here and every new feature / bug fix must have a cheap agent
+read the specs and ensure the git diff respects the specs written here.
+
+
+## Style
+
+The new demo must have the same visual signature as the V1, so it must use Kyutai's colors.
+
+## Main page
+
+The main page will be at muscriptor-v2.kyutai.org have the name Muscriptor and will present two big buttons.
+- "Play" which will redirect to muscriptor-v2.kyutai.org/play
+- "Transcribe" which will redirect the user to muscriptor-v2.kyutai.org/transcribe
+
+An FAQ is written below, put whatever you want there, I might add some specific stuff myself later on.
+
+## The transcribe side of muscriptorV2
+
+### The file-selection page
+The page muscriptor-v2.kyutai.org/transcribe asks the user for either a Youtube URL, an artist and song name or to upload a MP3 file.
+
+* The artist/song name: if the user fill those fields and click "search" it does a youtube search with the following text: f"{song_title}, {artist} audio" and take the first result and put the youtube url in the "YouTube" section of this page. After this, a bubble can also appear "Not the right video? Find the right video on youtube and copy the URL here."
+* The Youtube part: if the user gives a youtube url, the interface then displays the video thumbnail and title so the user can visually confirm it's what it wants. The page also gives some info depending on what we already have on the server.
+    * The page can say "No transcription yet available" and a button with "Transcribe" appears next to it.
+    * The page says "Transcription already available" (if someone else already gave this url). In this case a button appears with written "See the transcription".
+    * Additionaly, another option can appear below "Transcription already available", this part says "A human-corrected transcription is available", then a button next to it says "See this corrected transcription". The user can then choose to start from the model transcription, or start from the human-corrected transcription.
+* The upload option propose the user to upload any audio file, we should support most audio files. Once the user has selected it, a button "transcribe this file" appears. Before an upload, the client can compute the hash of the file, contact the server and say if it already has transcribed this file. If we already have on the server a transcribed version and possibly a human-corrected version, then those version are proposed to the user and the user will say which one they want to start with.
+The page specify next to the MP3 upload part that Kyutai does not store the MP3 for more than the session, a hash of the file is saved so you can come back to your transcription and edits. It will say that the transcription is saved so that the user can come back to it later on to their transcription.
+
+There is nothing asked to the user about the transcription option, no instruments, nothing. 
+
+### The transcription-edit screen
+
+#### The interface
+
+The user arrives on a screen that will look like a DAW. Each track of this DAW will have a name "Clean electric guitar #1", "Clean electric guitar #2", "Drums", etc... So midi instrument + musician ID for this instrument. 
+Each track has a high quality mel-spectrogram of the mix audio that should align to the notes in midi. This way users can quickly identify the wrong notes visually.
+Each track should have the midi of a different color.
+Each track should have a volume button as well as a "S" for solo, and "M" for mute.
+
+TODO: add here the edit functionalities and how they interact with the model.
+
+#### The first transcription
+
+If the user selected a youtube song for which we had no transcription (we know this based on the url):
+- We start downloading the audio of the youtube video, we keep this audio in a local filesystem (docker volume) or a Object storage, based on the startup config (
+    the online demo will use object storage, the local demo for everyone else will have a local directory as default).
+- Once we have the audio, we keep in our database the link between the url and the location of the audio file.
+- Then we can start the transcription.
+
+If the user selected an audio file from their computer for which we have no transcription:
+- We get the file in the object storage as a temporary file with an expiration date of 3 hours. After this expiration, if the session is not done, the server can always re-ask the audio file to the client which should always have access to it. The object storage acts here as a cache. We don't want to keep those audio files long term. We keep in our database the hash of the file so that if the user wants to work again on the transcription we find the hash.
+
+Users should see the notes appear and the DAW should populate itself with new tracks as new instruments/musicians appear and new notes appear.
+The output of the model should be saved somewhere in object-storage or local storage (same as the audio files) so that we can come back to it if needed (notes are intercepted and put in this file before being sent to the client, 
+so that our version has no modification).
+Users should be able to start editing the transcription even if the transcription is not fully complete.
+Instruments are sorted (drums top, then bass and similar low instruments, then other instruments and at the bottom voice) and they keep being sorted as new instrument arrive. But the user should be able to move the tracks around so that they can have their prefferred order.
+The model can start transcribing with the best default parameters.
+
+When the model is transcribing the full song, we should have at the top of the DAW a visualization of what chunks end up in the context when predicting the current chunk. There should be an arc between the current vertical chunk being transcribed in the DAW and the other vertical chunks being used as context, with the whole daw sections being used in a blue rectangle each. This should allow people to know what the model took as reference to predict a given chunk. This visualization should also be available post-inference for future visualization/debugging.
+
+While the model is transcribing, an agent will use openrouter to do an online search and find the lyrics for this song. Then an aligner will try to align the lyrics with the song. Lyrics should be visible on top of the vocal track.
+
+## The "play" side of muscriptor v2
+
+The page "play" will have exactly the same interface as the file-selection page of the transcribe section. But the buttons display "Play" instead of "Transcribe". It has all the system about the annotations being already saved somewhere so that users don't have to wait if we already have a human-corrected version or a transcription right out of the model. 
+
+When the user click Play, it changes pages, and the new page has an url that is , a song is being transcribed, it shows the same DAW interface as the transcription with the notes being filled. 
+
+But it's impossible to interact with it until it's done. When it's done, it asks "Which instrument do you want to play?".
+The user click on the DAW with a tick showing the list of instruments it wants to play. For each track there is an option "Easy/Hard". Default is "easy". There is a bubble on hover that explains that if the user selects Easy, the audio of this instrument is included when playing/singing, if Hard, the instrument is muted when playing / singing. Since we have computed the complexe mask of each track in the daw, so we can mute the corresponding instruments.
+Another option provided for each track is the type of visualization for seeing the notes. 
+* Singing has only one option, which is "Karaoke".
+* Guitar, bass, banjo have three options: Highway of notes (rocksmith-like), tabs, music score. Default is "Highway of notes". 
+* Piano has two options: Highway of notes (notes falling on the piano-like instrument), and music score. Default is "Highway of notes".
+* Drums has two options: Highway of notes (notes falling onto a 3d drum set), and a music score. Default is "Highway of notes".
+* Violin-like instruments has two options: Highway of notes (notes falling onto a 3d instrument), and a music score. Default is "Highway of notes".
+* All the other options only have the music score option.
+
+The user also has an option to play the music slowed down. It's a free percentage between 0 and 100% default is 100%. Score is only counted on the 100% version.
+
+The user can then click play. Only one instrument can be played at a time.
+The microphone of the user can be optionally enabled to capture audio. The streaming model that can listen to local audio run directly in the browser of the user to know how good the user play is.
+
+When playing the instrument, a score is counted to at the end, show a leaderboard. The score is not enabled if the user doesn't activate the microphone. A midi instrument can optionally be plugged to the computer to play any instrument. But in this case the score isn't on the same leaderboard. There is a leaderboard for each track in a midi revision of a song. Different midi revisions get different leaderboards for each instruments.
+So a leaderboard is "microphone-vs-midi-piano x easy-vs-hard-mode x midi tracks x revision x song".
+
