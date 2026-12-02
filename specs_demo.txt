@@ -65,6 +65,10 @@ When the model is transcribing the full song, we should have at the top of the D
 
 While the model is transcribing, an agent will use openrouter to do an online search and find the lyrics for this song. Then an aligner will try to align the lyrics with the song. Lyrics should be visible on top of the vocal track.
 
+About the efficiency, all the inputs of the main transformer/LLM can be computed once and reused many times to do the autocomplete later on. Here we're talking about the output of the mel-spectrogram encoder and the extra lane. 
+Those depend only on the audio, which doesn't change at all when doing the autocompletion. Thus we should save those in Object storage or local storage depending on the use, 
+and should be also sent to the client since the client is the device that's going to run the autocomplete.
+
 ## The "play" side of muscriptor v2
 
 The page "play" will have exactly the same interface as the file-selection page of the transcribe section. But the buttons display "Play" instead of "Transcribe". It has all the system about the annotations being already saved somewhere so that users don't have to wait if we already have a human-corrected version or a transcription right out of the model. 
