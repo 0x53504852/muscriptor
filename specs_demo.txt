@@ -41,7 +41,18 @@ Each track has a high quality mel-spectrogram of the mix audio that should align
 Each track should have the midi of a different color.
 Each track should have a volume button as well as a "S" for solo, and "M" for mute.
 
-TODO: add here the edit functionalities and how they interact with the model.
+There should be the following edition features:
+- Selecting one note by clicking on it.
+- Slecting multiple notes by clicking + ctrl
+- selecting all notes between two notes by click + shift (like files on windows)
+- selecting multiple by drawing a rectanging, which can be combine with the ctrl-press to select one note + a rectangle of notes (like on windows)
+- Ctrl-C, ctrl-X, ctrl-V should work correctly to copy notes from one instrument to another instrument (the instrument selected in the DAW, or copy the notes to the time marker. When doing so, the screen should refocus on the spot the notes have been copied to).
+- Notes selected can be deleted with just the "suppr" button on the keyboard.
+- Ctrl-A select all the notes in the selected instrument
+
+An "undo last edit" button is provided.
+
+
 
 #### The first transcription
 
